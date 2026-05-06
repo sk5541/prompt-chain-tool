@@ -13,12 +13,15 @@ type Step = {
   llm_system_prompt: string;
   llm_user_prompt: string;
 };
+type Image = { id: string; url: string };
 type DarkModeOption = "system" | "light" | "dark";
 
 export default function Home() {
   const [session, setSession] = useState<any>(null);
   const [flavors, setFlavors] = useState<Flavor[]>([]);
   const [steps, setSteps] = useState<Step[]>([]);
+  const [images, setImages] = useState<Image[]>([]);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [newFlavor, setNewFlavor] = useState("");
   const [newStep, setNewStep] = useState("");
   const [newSystemPrompt, setNewSystemPrompt] = useState("");
@@ -31,6 +34,7 @@ export default function Home() {
   const [addingStep, setAddingStep] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [loadingImages, setLoadingImages] = useState(false);
 
   const isDark =
     darkModeOption === "dark" ||
@@ -70,6 +74,7 @@ export default function Home() {
     if (data.is_superadmin || data.is_matrix_admin) {
       setIsAdmin(true);
       getFlavors();
+      getImages();
     }
   };
 
@@ -85,6 +90,25 @@ export default function Home() {
     } else {
       setFlavors(data || []);
     }
+  };
+
+  const getImages = async () => {
+    setLoadingImages(true);
+    const { data, error } = await supabase
+      .from("images")
+      .select("id, url")
+      .limit(50);
+    if (error) {
+      console.log("GET IMAGES ERROR:", error);
+      setErrorMsg("Get images failed: " + error.message);
+    } else {
+      setImages(data || []);
+      // Auto-select first image if none selected
+      if (data && data.length > 0 && !selectedImageId) {
+        setSelectedImageId(data[0].id);
+      }
+    }
+    setLoadingImages(false);
   };
 
   const toSlug = (text: string) =>
@@ -224,6 +248,7 @@ export default function Home() {
     const accessToken = data.session?.access_token;
     if (!accessToken) { setErrorMsg("You must be logged in."); return; }
     if (!selectedFlavorId) { setErrorMsg("Select a humor flavor first."); return; }
+    if (!selectedImageId) { setErrorMsg("Select an image first."); return; }
     if (steps.length === 0) { setErrorMsg("This flavor has no steps yet."); return; }
     setGenerating(true);
     setCaptions([]);
@@ -236,7 +261,7 @@ export default function Home() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          imageId: "000ae177-56c9-4218-b9be-6f0db2b65706",
+          imageId: selectedImageId,
           flavorId: selectedFlavorId,
         }),
       });
@@ -282,6 +307,7 @@ export default function Home() {
   }
 
   const selectedFlavor = flavors.find((f) => f.id === selectedFlavorId);
+  const selectedImage = images.find((img) => img.id === selectedImageId);
 
   return (
     <>
@@ -463,6 +489,84 @@ export default function Home() {
 
         .hf-empty { text-align: center; padding: 24px; font-size: 13px; color: var(--text-3); }
 
+        /* ── Image Picker ── */
+        .hf-img-panel {
+          background: var(--bg-surface);
+          border: 0.5px solid var(--border);
+          border-radius: 12px; overflow: hidden;
+        }
+        .hf-img-panel-header {
+          padding: 12px 16px;
+          border-bottom: 0.5px solid var(--border);
+          display: flex; align-items: center; justify-content: space-between;
+        }
+        .hf-img-panel-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
+        .hf-img-panel-sub { font-size: 11px; color: var(--text-3); margin-top: 1px; }
+        .hf-img-panel-sub span { color: var(--purple-mid); font-weight: 500; }
+        .hf-img-reload-btn {
+          width: 28px; height: 28px; border-radius: 7px;
+          border: 0.5px solid var(--border-md);
+          background: transparent; color: var(--text-3);
+          cursor: pointer; display: flex; align-items: center;
+          justify-content: center; font-size: 13px; transition: all 0.12s;
+        }
+        .hf-img-reload-btn:hover { color: var(--purple-mid); border-color: var(--purple-mid); }
+
+        .hf-img-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+          gap: 8px;
+          padding: 14px;
+          max-height: 300px;
+          overflow-y: auto;
+        }
+        .hf-img-grid::-webkit-scrollbar { width: 4px; }
+        .hf-img-grid::-webkit-scrollbar-track { background: transparent; }
+        .hf-img-grid::-webkit-scrollbar-thumb { background: var(--border-md); border-radius: 4px; }
+
+        .hf-img-item {
+          position: relative; cursor: pointer;
+          border-radius: 8px; overflow: hidden;
+          border: 2px solid transparent;
+          aspect-ratio: 1 / 1;
+          transition: border-color 0.12s, transform 0.12s;
+          background: var(--bg-muted);
+        }
+        .hf-img-item:hover { transform: scale(1.03); border-color: var(--border-md); }
+        .hf-img-item.selected { border-color: var(--purple-mid); }
+        .hf-img-item.selected::after {
+          content: "✓";
+          position: absolute; top: 4px; right: 4px;
+          width: 18px; height: 18px; border-radius: 50%;
+          background: var(--purple-mid); color: #fff;
+          font-size: 10px; font-weight: 700;
+          display: flex; align-items: center; justify-content: center;
+        }
+        .hf-img-thumb {
+          width: 100%; height: 100%;
+          object-fit: cover; display: block;
+        }
+        .hf-img-loading {
+          padding: 24px; text-align: center;
+          font-size: 13px; color: var(--text-3);
+        }
+
+        .hf-selected-preview {
+          display: flex; align-items: center; gap: 10px;
+          padding: 10px 14px;
+          border-top: 0.5px solid var(--border);
+          background: var(--bg-muted);
+        }
+        .hf-preview-thumb {
+          width: 40px; height: 40px; border-radius: 6px;
+          object-fit: cover; border: 0.5px solid var(--border-md);
+          flex-shrink: 0;
+        }
+        .hf-preview-info { flex: 1; min-width: 0; }
+        .hf-preview-label { font-size: 10px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.07em; }
+        .hf-preview-id { font-size: 11px; color: var(--text-2); font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+
+        /* ── Steps panel (unchanged) ── */
         .hf-panel {
           background: var(--bg-surface);
           border: 0.5px solid var(--border);
@@ -654,6 +758,68 @@ export default function Home() {
             ))}
           </div>
 
+          {/* ── Image Picker ── */}
+          <p className="hf-section-label">Pick an image</p>
+          <div className="hf-img-panel">
+            <div className="hf-img-panel-header">
+              <div>
+                <p className="hf-img-panel-title">Images</p>
+                <p className="hf-img-panel-sub">
+                  {selectedImageId
+                    ? <><span>{images.length}</span> loaded · 1 selected</>
+                    : "Click an image to select it for caption generation"
+                  }
+                </p>
+              </div>
+              <button
+                className="hf-img-reload-btn"
+                onClick={getImages}
+                title="Reload images"
+                disabled={loadingImages}
+              >
+                ↺
+              </button>
+            </div>
+
+            {loadingImages ? (
+              <p className="hf-img-loading">Loading images…</p>
+            ) : images.length === 0 ? (
+              <p className="hf-img-loading">No images found in the database.</p>
+            ) : (
+              <div className="hf-img-grid">
+                {images.map((img) => (
+                  <div
+                    key={img.id}
+                    className={`hf-img-item${selectedImageId === img.id ? " selected" : ""}`}
+                    onClick={() => setSelectedImageId(img.id)}
+                    title={img.id}
+                  >
+                    <img
+                      className="hf-img-thumb"
+                      src={img.url}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).style.opacity = "0.2";
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Selected image preview bar */}
+            {selectedImage && (
+              <div className="hf-selected-preview">
+                <img className="hf-preview-thumb" src={selectedImage.url} alt="" />
+                <div className="hf-preview-info">
+                  <p className="hf-preview-label">Selected image</p>
+                  <p className="hf-preview-id">{selectedImage.id}</p>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Steps panel */}
           <div className="hf-panel">
             <div className="hf-panel-header">
@@ -669,7 +835,8 @@ export default function Home() {
               <button
                 className="hf-gen-btn"
                 onClick={generateCaptions}
-                disabled={!selectedFlavorId || generating}
+                disabled={!selectedFlavorId || !selectedImageId || generating}
+                title={!selectedImageId ? "Select an image first" : ""}
               >
                 {generating ? "Generating…" : "▷ Generate captions"}
               </button>
