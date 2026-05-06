@@ -70,7 +70,12 @@ export default function Home() {
       .select("is_superadmin, is_matrix_admin")
       .eq("email", email)
       .single();
-    if (error) { console.log(error); return; }
+
+    if (error) {
+      console.log(error);
+      return;
+    }
+
     if (data.is_superadmin || data.is_matrix_admin) {
       setIsAdmin(true);
       getFlavors();
@@ -84,6 +89,7 @@ export default function Home() {
 
   const getFlavors = async () => {
     const { data, error } = await supabase.from("humor_flavors").select("*");
+
     if (error) {
       console.log("GET FLAVORS ERROR:", error);
       setErrorMsg("Get flavors failed: " + error.message);
@@ -94,20 +100,23 @@ export default function Home() {
 
   const getImages = async () => {
     setLoadingImages(true);
+
     const { data, error } = await supabase
       .from("images")
       .select("id, url")
       .limit(50);
+
     if (error) {
       console.log("GET IMAGES ERROR:", error);
       setErrorMsg("Get images failed: " + error.message);
     } else {
       setImages(data || []);
-      // Auto-select first image if none selected
+
       if (data && data.length > 0 && !selectedImageId) {
         setSelectedImageId(data[0].id);
       }
     }
+
     setLoadingImages(false);
   };
 
@@ -116,11 +125,15 @@ export default function Home() {
 
   const createFlavor = async () => {
     setErrorMsg(null);
+
     if (!newFlavor.trim()) return;
+
     const slug = toSlug(newFlavor);
+
     const { error } = await supabase
       .from("humor_flavors")
       .insert([{ description: newFlavor.trim(), slug }]);
+
     if (error) {
       setErrorMsg("Add flavor failed: " + error.message);
     } else {
@@ -132,28 +145,110 @@ export default function Home() {
 
   const updateFlavor = async (id: number, description: string) => {
     const slug = toSlug(description);
+
     const { error } = await supabase
       .from("humor_flavors")
       .update({ description, slug })
       .eq("id", id);
+
     if (error) setErrorMsg("Update flavor failed: " + error.message);
   };
 
   const deleteFlavor = async (id: number) => {
     const { error } = await supabase.from("humor_flavors").delete().eq("id", id);
-    if (error) { setErrorMsg("Delete flavor failed: " + error.message); return; }
+
+    if (error) {
+      setErrorMsg("Delete flavor failed: " + error.message);
+      return;
+    }
+
     getFlavors();
-    if (selectedFlavorId === id) { setSelectedFlavorId(null); setSteps([]); }
+
+    if (selectedFlavorId === id) {
+      setSelectedFlavorId(null);
+      setSteps([]);
+    }
+
     showSuccess("Flavor deleted.");
+  };
+
+  const duplicateFlavor = async (flavor: Flavor) => {
+    setErrorMsg(null);
+
+    try {
+      const copyName = `${flavor.description} Copy ${Date.now()}`;
+      const copySlug = toSlug(copyName);
+
+      const { data: newFlavorData, error: flavorError } = await supabase
+        .from("humor_flavors")
+        .insert([
+          {
+            description: copyName,
+            slug: copySlug,
+          },
+        ])
+        .select()
+        .single();
+
+      if (flavorError) {
+        setErrorMsg("Duplicate flavor failed: " + flavorError.message);
+        return;
+      }
+
+      const { data: originalSteps, error: stepsError } = await supabase
+        .from("humor_flavor_steps")
+        .select("*")
+        .eq("humor_flavor_id", flavor.id)
+        .order("order_by");
+
+      if (stepsError) {
+        setErrorMsg("Get original steps failed: " + stepsError.message);
+        return;
+      }
+
+      if (originalSteps && originalSteps.length > 0) {
+        const duplicatedSteps = originalSteps.map((step) => ({
+          humor_flavor_id: newFlavorData.id,
+          order_by: step.order_by,
+          llm_system_prompt: step.llm_system_prompt,
+          llm_user_prompt: step.llm_user_prompt,
+          llm_temperature: step.llm_temperature,
+          llm_input_type_id: step.llm_input_type_id,
+          llm_output_type_id: step.llm_output_type_id,
+          llm_model_id: step.llm_model_id,
+          humor_flavor_step_type_id: step.humor_flavor_step_type_id,
+          description: step.description || "",
+          created_by_user_id: session?.user?.id,
+          modified_by_user_id: session?.user?.id,
+        }));
+
+        const { error: duplicateStepsError } = await supabase
+          .from("humor_flavor_steps")
+          .insert(duplicatedSteps);
+
+        if (duplicateStepsError) {
+          setErrorMsg("Duplicate steps failed: " + duplicateStepsError.message);
+          return;
+        }
+      }
+
+      await getFlavors();
+      await getSteps(newFlavorData.id);
+      showSuccess("Flavor duplicated!");
+    } catch (err) {
+      setErrorMsg("Unexpected error: " + String(err));
+    }
   };
 
   const getSteps = async (flavorId: number) => {
     setSelectedFlavorId(flavorId);
+
     const { data, error } = await supabase
       .from("humor_flavor_steps")
       .select("*")
       .eq("humor_flavor_id", flavorId)
       .order("order_by");
+
     if (error) {
       setErrorMsg("Get steps failed: " + error.message);
     } else {
@@ -163,26 +258,44 @@ export default function Home() {
 
   const createStep = async () => {
     setErrorMsg(null);
-    if (!selectedFlavorId) { setErrorMsg("Please select a humor flavor first."); return; }
-    if (!newStep.trim()) { setErrorMsg("Step user prompt cannot be empty."); return; }
+
+    if (!selectedFlavorId) {
+      setErrorMsg("Please select a humor flavor first.");
+      return;
+    }
+
+    if (!newStep.trim()) {
+      setErrorMsg("Step user prompt cannot be empty.");
+      return;
+    }
+
     setAddingStep(true);
+
     try {
       const userId = session?.user?.id;
-      const { error } = await supabase.from("humor_flavor_steps").insert([{
-        humor_flavor_id: selectedFlavorId,
-        order_by: steps.length + 1,
-        llm_system_prompt: newSystemPrompt.trim() || "You are a helpful assistant.",
-        llm_user_prompt: newStep.trim(),
-        llm_temperature: 0.7,
-        llm_input_type_id: 1,
-        llm_output_type_id: 2,
-        llm_model_id: 1,
-        humor_flavor_step_type_id: 1,
-        description: "",
-        created_by_user_id: userId,
-        modified_by_user_id: userId,
-      }]);
-      if (error) { setErrorMsg("Add step failed: " + error.message); return; }
+
+      const { error } = await supabase.from("humor_flavor_steps").insert([
+        {
+          humor_flavor_id: selectedFlavorId,
+          order_by: steps.length + 1,
+          llm_system_prompt: newSystemPrompt.trim() || "You are a helpful assistant.",
+          llm_user_prompt: newStep.trim(),
+          llm_temperature: 0.7,
+          llm_input_type_id: 1,
+          llm_output_type_id: 2,
+          llm_model_id: 1,
+          humor_flavor_step_type_id: 1,
+          description: "",
+          created_by_user_id: userId,
+          modified_by_user_id: userId,
+        },
+      ]);
+
+      if (error) {
+        setErrorMsg("Add step failed: " + error.message);
+        return;
+      }
+
       setNewStep("");
       setNewSystemPrompt("");
       await getSteps(selectedFlavorId);
@@ -199,6 +312,7 @@ export default function Home() {
       .from("humor_flavor_steps")
       .update({ llm_user_prompt: newText })
       .eq("id", stepId);
+
     if (error) setErrorMsg("Update step failed: " + error.message);
   };
 
@@ -207,52 +321,86 @@ export default function Home() {
       .from("humor_flavor_steps")
       .update({ llm_system_prompt: newText })
       .eq("id", stepId);
+
     if (error) setErrorMsg("Update system prompt failed: " + error.message);
   };
 
   const deleteStep = async (id: number) => {
     const { error } = await supabase.from("humor_flavor_steps").delete().eq("id", id);
-    if (error) { setErrorMsg("Delete step failed: " + error.message); return; }
+
+    if (error) {
+      setErrorMsg("Delete step failed: " + error.message);
+      return;
+    }
+
     if (selectedFlavorId) {
       const remaining = steps.filter((s) => s.id !== id);
       const reordered = remaining.map((s, i) => ({ ...s, order_by: i + 1 }));
+
       setSteps(reordered);
+
       await Promise.all(
         reordered.map((s) =>
           supabase.from("humor_flavor_steps").update({ order_by: s.order_by }).eq("id", s.id)
         )
       );
+
       await getSteps(selectedFlavorId);
     }
+
     showSuccess("Step deleted.");
   };
 
   const moveStep = async (index: number, direction: "up" | "down") => {
     if (direction === "up" && index === 0) return;
     if (direction === "down" && index === steps.length - 1) return;
+
     const newSteps = [...steps];
     const swapIndex = direction === "up" ? index - 1 : index + 1;
+
     [newSteps[index], newSteps[swapIndex]] = [newSteps[swapIndex], newSteps[index]];
+
     const updatedSteps = newSteps.map((step, i) => ({ ...step, order_by: i + 1 }));
+
     setSteps(updatedSteps);
+
     await Promise.all(
       updatedSteps.map((step) =>
         supabase.from("humor_flavor_steps").update({ order_by: step.order_by }).eq("id", step.id)
       )
     );
+
     if (selectedFlavorId) await getSteps(selectedFlavorId);
   };
 
   const generateCaptions = async () => {
     const { data } = await supabase.auth.getSession();
     const accessToken = data.session?.access_token;
-    if (!accessToken) { setErrorMsg("You must be logged in."); return; }
-    if (!selectedFlavorId) { setErrorMsg("Select a humor flavor first."); return; }
-    if (!selectedImageId) { setErrorMsg("Select an image first."); return; }
-    if (steps.length === 0) { setErrorMsg("This flavor has no steps yet."); return; }
+
+    if (!accessToken) {
+      setErrorMsg("You must be logged in.");
+      return;
+    }
+
+    if (!selectedFlavorId) {
+      setErrorMsg("Select a humor flavor first.");
+      return;
+    }
+
+    if (!selectedImageId) {
+      setErrorMsg("Select an image first.");
+      return;
+    }
+
+    if (steps.length === 0) {
+      setErrorMsg("This flavor has no steps yet.");
+      return;
+    }
+
     setGenerating(true);
     setCaptions([]);
     setErrorMsg(null);
+
     try {
       const res = await fetch("https://api.almostcrackd.ai/pipeline/generate-captions", {
         method: "POST",
@@ -265,18 +413,30 @@ export default function Home() {
           flavorId: selectedFlavorId,
         }),
       });
+
       if (!res.ok) {
         const errText = await res.text();
         setErrorMsg(`API error ${res.status}: ${errText}`);
         return;
       }
+
       const text = await res.text();
+
       let parsed;
-      try { parsed = JSON.parse(text); } catch { setErrorMsg("Could not parse API response: " + text); return; }
+
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        setErrorMsg("Could not parse API response: " + text);
+        return;
+      }
+
       const captionList: string[] = Array.isArray(parsed)
         ? parsed.map((c: any) => c.content).filter(Boolean)
-        : (parsed.captions || []);
+        : parsed.captions || [];
+
       setCaptions(captionList);
+
       if (!captionList.length) {
         setErrorMsg("API returned no captions.");
       } else {
@@ -365,6 +525,7 @@ export default function Home() {
           top: 0;
           z-index: 20;
         }
+
         .hf-dots { display: flex; gap: 5px; margin-bottom: 7px; }
         .hf-dot { width: 8px; height: 8px; border-radius: 50%; }
         .hf-title { font-size: 26px; font-weight: 600; letter-spacing: -0.6px; color: var(--text-1); line-height: 1; }
@@ -377,12 +538,14 @@ export default function Home() {
           border: 0.5px solid var(--border);
           border-radius: 9px; padding: 3px;
         }
+
         .hf-theme-btn {
           font-size: 11px; padding: 4px 11px;
           border-radius: 7px; border: none; cursor: pointer;
           background: transparent; color: var(--text-2);
           font-family: inherit; transition: all 0.12s;
         }
+
         .hf-theme-btn.active {
           background: var(--bg-surface); color: var(--text-1);
           font-weight: 500; border: 0.5px solid var(--border-md);
@@ -393,6 +556,7 @@ export default function Home() {
           font-size: 12px; color: var(--text-3); font-family: inherit;
           transition: color 0.12s; padding: 0;
         }
+
         .hf-signout-top:hover { color: var(--danger-text); }
 
         .hf-content {
@@ -406,11 +570,13 @@ export default function Home() {
           display: flex; align-items: center; justify-content: space-between; gap: 12px;
           font-size: 13px;
         }
+
         .hf-banner.error { background: var(--danger-bg); border: 0.5px solid var(--danger-border); color: var(--danger-text); }
         .hf-banner.success { background: var(--success-bg); border: 0.5px solid var(--success-border); color: var(--success-text); }
         .hf-banner-close { background: none; border: none; cursor: pointer; font-size: 18px; color: inherit; opacity: 0.6; line-height: 1; }
 
         .hf-add-row { display: flex; gap: 8px; }
+
         .hf-input {
           flex: 1; height: 42px;
           border: 0.5px solid var(--border-md);
@@ -419,8 +585,10 @@ export default function Home() {
           color: var(--text-1); outline: none; font-family: inherit;
           transition: border-color 0.12s;
         }
+
         .hf-input:focus { border-color: var(--purple-mid); }
         .hf-input:disabled { opacity: 0.4; cursor: not-allowed; }
+
         .hf-add-btn {
           height: 42px; padding: 0 20px; border-radius: 11px;
           border: none; background: var(--purple-deep);
@@ -428,6 +596,7 @@ export default function Home() {
           cursor: pointer; white-space: nowrap; font-family: inherit;
           transition: opacity 0.12s;
         }
+
         .hf-add-btn:hover { opacity: 0.85; }
         .hf-add-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
@@ -445,6 +614,7 @@ export default function Home() {
           display: flex; align-items: center; justify-content: space-between; gap: 10px;
           transition: border-color 0.12s;
         }
+
         .hf-card:hover { border-color: var(--border-md); }
         .hf-card.selected { border: 1.5px solid var(--purple-mid); background: var(--purple-bg); }
 
@@ -458,6 +628,7 @@ export default function Home() {
           font-size: 14px; font-weight: 500; color: var(--text-1);
           font-family: inherit;
         }
+
         .hf-card.selected .hf-card-input { color: var(--purple-deep); }
 
         .hf-step-badge {
@@ -476,7 +647,21 @@ export default function Home() {
           display: flex; align-items: center; gap: 4px;
           font-family: inherit; transition: all 0.12s;
         }
+
         .hf-steps-btn.active { background: var(--purple-deep); border-color: var(--purple-deep); color: #EEEDFE; }
+
+        .hf-duplicate-btn {
+          height: 29px; padding: 0 13px; border-radius: 8px;
+          border: 0.5px solid var(--border-md);
+          background: var(--bg-muted); color: var(--text-2);
+          font-size: 12px; font-weight: 500; cursor: pointer;
+          font-family: inherit; transition: all 0.12s;
+        }
+
+        .hf-duplicate-btn:hover {
+          border-color: var(--purple-mid);
+          color: var(--purple-deep);
+        }
 
         .hf-del-btn {
           width: 29px; height: 29px; border-radius: 8px;
@@ -485,24 +670,27 @@ export default function Home() {
           cursor: pointer; display: flex; align-items: center;
           justify-content: center; font-size: 13px; transition: all 0.12s;
         }
+
         .hf-del-btn:hover { border-color: var(--danger-border); color: var(--danger-text); background: var(--danger-bg); }
 
         .hf-empty { text-align: center; padding: 24px; font-size: 13px; color: var(--text-3); }
 
-        /* ── Image Picker ── */
         .hf-img-panel {
           background: var(--bg-surface);
           border: 0.5px solid var(--border);
           border-radius: 12px; overflow: hidden;
         }
+
         .hf-img-panel-header {
           padding: 12px 16px;
           border-bottom: 0.5px solid var(--border);
           display: flex; align-items: center; justify-content: space-between;
         }
+
         .hf-img-panel-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
         .hf-img-panel-sub { font-size: 11px; color: var(--text-3); margin-top: 1px; }
         .hf-img-panel-sub span { color: var(--purple-mid); font-weight: 500; }
+
         .hf-img-reload-btn {
           width: 28px; height: 28px; border-radius: 7px;
           border: 0.5px solid var(--border-md);
@@ -510,6 +698,7 @@ export default function Home() {
           cursor: pointer; display: flex; align-items: center;
           justify-content: center; font-size: 13px; transition: all 0.12s;
         }
+
         .hf-img-reload-btn:hover { color: var(--purple-mid); border-color: var(--purple-mid); }
 
         .hf-img-grid {
@@ -520,6 +709,7 @@ export default function Home() {
           max-height: 300px;
           overflow-y: auto;
         }
+
         .hf-img-grid::-webkit-scrollbar { width: 4px; }
         .hf-img-grid::-webkit-scrollbar-track { background: transparent; }
         .hf-img-grid::-webkit-scrollbar-thumb { background: var(--border-md); border-radius: 4px; }
@@ -532,8 +722,10 @@ export default function Home() {
           transition: border-color 0.12s, transform 0.12s;
           background: var(--bg-muted);
         }
+
         .hf-img-item:hover { transform: scale(1.03); border-color: var(--border-md); }
         .hf-img-item.selected { border-color: var(--purple-mid); }
+
         .hf-img-item.selected::after {
           content: "✓";
           position: absolute; top: 4px; right: 4px;
@@ -542,10 +734,12 @@ export default function Home() {
           font-size: 10px; font-weight: 700;
           display: flex; align-items: center; justify-content: center;
         }
+
         .hf-img-thumb {
           width: 100%; height: 100%;
           object-fit: cover; display: block;
         }
+
         .hf-img-loading {
           padding: 24px; text-align: center;
           font-size: 13px; color: var(--text-3);
@@ -557,26 +751,29 @@ export default function Home() {
           border-top: 0.5px solid var(--border);
           background: var(--bg-muted);
         }
+
         .hf-preview-thumb {
           width: 40px; height: 40px; border-radius: 6px;
           object-fit: cover; border: 0.5px solid var(--border-md);
           flex-shrink: 0;
         }
+
         .hf-preview-info { flex: 1; min-width: 0; }
         .hf-preview-label { font-size: 10px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.07em; }
         .hf-preview-id { font-size: 11px; color: var(--text-2); font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 
-        /* ── Steps panel (unchanged) ── */
         .hf-panel {
           background: var(--bg-surface);
           border: 0.5px solid var(--border);
           border-radius: 12px; overflow: hidden;
         }
+
         .hf-panel-header {
           padding: 13px 17px;
           border-bottom: 0.5px solid var(--border);
           display: flex; align-items: center; justify-content: space-between;
         }
+
         .hf-panel-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
         .hf-panel-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
         .hf-panel-sub span { color: var(--purple-mid); font-weight: 500; }
@@ -588,6 +785,7 @@ export default function Home() {
           display: flex; align-items: center; gap: 5px;
           font-family: inherit; transition: opacity 0.12s; white-space: nowrap;
         }
+
         .hf-gen-btn:hover { opacity: 0.85; }
         .hf-gen-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
@@ -595,6 +793,7 @@ export default function Home() {
 
         .hf-step-add { display: flex; flex-direction: column; gap: 7px; }
         .hf-step-add-row { display: flex; gap: 7px; }
+
         .hf-sm-input {
           flex: 1; height: 34px;
           border: 0.5px solid var(--border-md); border-radius: 8px;
@@ -602,8 +801,10 @@ export default function Home() {
           background: var(--bg-muted); color: var(--text-1);
           font-family: inherit; outline: none; transition: border-color 0.12s;
         }
+
         .hf-sm-input:focus { border-color: var(--purple-mid); }
         .hf-sm-input:disabled { opacity: 0.4; cursor: not-allowed; }
+
         .hf-sm-btn {
           height: 34px; padding: 0 13px; border-radius: 8px;
           border: 0.5px solid var(--border-md);
@@ -611,17 +812,21 @@ export default function Home() {
           font-size: 12px; font-weight: 500; cursor: pointer;
           white-space: nowrap; font-family: inherit; transition: all 0.12s;
         }
+
         .hf-sm-btn:hover { background: var(--bg-muted); }
         .hf-sm-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
         .hf-step-card { border: 0.5px solid var(--border); border-radius: 9px; overflow: hidden; }
+
         .hf-step-head {
           padding: 7px 11px; background: var(--bg-muted);
           display: flex; align-items: center; justify-content: space-between;
           border-bottom: 0.5px solid var(--border);
         }
+
         .hf-step-num { font-size: 11px; font-weight: 600; color: var(--text-2); letter-spacing: 0.03em; }
         .hf-step-actions { display: flex; gap: 3px; }
+
         .hf-sort-btn {
           width: 24px; height: 24px; border-radius: 6px;
           border: 0.5px solid var(--border); background: transparent;
@@ -629,6 +834,7 @@ export default function Home() {
           display: flex; align-items: center; justify-content: center;
           transition: all 0.12s;
         }
+
         .hf-sort-btn:hover { border-color: var(--border-md); color: var(--text-2); }
         .hf-sort-btn:disabled { opacity: 0.25; cursor: not-allowed; }
         .hf-sort-btn.danger:hover { border-color: var(--danger-border); color: var(--danger-text); background: var(--danger-bg); }
@@ -637,6 +843,7 @@ export default function Home() {
         .hf-step-col { padding: 9px 11px; }
         .hf-step-col + .hf-step-col { border-left: 0.5px solid var(--border); }
         .hf-col-label { font-size: 9.5px; font-weight: 600; color: var(--text-3); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 5px; }
+
         .hf-textarea {
           width: 100%; padding: 0; border: none; outline: none; resize: none;
           font-size: 12.5px; color: var(--text-2); line-height: 1.55;
@@ -647,6 +854,7 @@ export default function Home() {
         .hf-captions-label { font-size: 11px; font-weight: 600; color: var(--text-2); padding: 9px 13px; border-bottom: 0.5px solid var(--border); }
         .hf-caption-row { display: flex; align-items: flex-start; gap: 11px; padding: 9px 13px; border-bottom: 0.5px solid var(--border); }
         .hf-caption-row:last-child { border-bottom: none; }
+
         .hf-cap-num {
           width: 21px; height: 21px; border-radius: 50%;
           background: var(--bg-muted); border: 0.5px solid var(--border);
@@ -654,12 +862,12 @@ export default function Home() {
           display: flex; align-items: center; justify-content: center;
           flex-shrink: 0; margin-top: 1px;
         }
+
         .hf-cap-text { font-size: 13px; color: var(--text-1); line-height: 1.5; }
       `}</style>
 
       <div className={isDark ? "dark" : ""} style={{ minHeight: "100vh", background: "var(--bg-page)" }}>
 
-        {/* Topbar */}
         <div className="hf-topbar">
           <div>
             <div className="hf-dots">
@@ -669,6 +877,7 @@ export default function Home() {
             </div>
             <h1 className="hf-title">Humor Flavors</h1>
           </div>
+
           <div className="hf-topbar-right">
             <div className="hf-theme">
               {(["light", "system", "dark"] as DarkModeOption[]).map((opt) => (
@@ -681,6 +890,7 @@ export default function Home() {
                 </button>
               ))}
             </div>
+
             <button className="hf-signout-top" onClick={() => supabase.auth.signOut()}>
               Sign out
             </button>
@@ -688,21 +898,19 @@ export default function Home() {
         </div>
 
         <div className="hf-content">
-
-          {/* Banners */}
           {errorMsg && (
             <div className="hf-banner error">
               <span>{errorMsg}</span>
               <button className="hf-banner-close" onClick={() => setErrorMsg(null)}>×</button>
             </div>
           )}
+
           {successMsg && (
             <div className="hf-banner success">
               <span>✓ {successMsg}</span>
             </div>
           )}
 
-          {/* Add flavor */}
           <div className="hf-add-row">
             <input
               className="hf-input"
@@ -718,15 +926,16 @@ export default function Home() {
 
           <p className="hf-section-label">Your flavors</p>
 
-          {/* Flavor list */}
           <div className="hf-list">
             {flavors.length === 0 && (
               <p className="hf-empty">No flavors yet. Add one above!</p>
             )}
+
             {flavors.map((f) => (
               <div key={f.id} className={`hf-card${selectedFlavorId === f.id ? " selected" : ""}`}>
                 <div className="hf-card-left">
                   <span className="hf-card-icon">✦</span>
+
                   <input
                     className="hf-card-input"
                     value={f.description || ""}
@@ -737,12 +946,14 @@ export default function Home() {
                     }
                     onBlur={(e) => updateFlavor(f.id, e.target.value)}
                   />
+
                   {selectedFlavorId === f.id && steps.length > 0 && (
                     <span className="hf-step-badge">
                       {steps.length} step{steps.length !== 1 ? "s" : ""}
                     </span>
                   )}
                 </div>
+
                 <div className="hf-card-actions">
                   <button
                     className={`hf-steps-btn${selectedFlavorId === f.id ? " active" : ""}`}
@@ -750,6 +961,15 @@ export default function Home() {
                   >
                     {selectedFlavorId === f.id ? "✓ Steps" : "Steps"}
                   </button>
+
+                  <button
+                    className="hf-duplicate-btn"
+                    onClick={() => duplicateFlavor(f)}
+                    title="Duplicate flavor"
+                  >
+                    Duplicate
+                  </button>
+
                   <button className="hf-del-btn" onClick={() => deleteFlavor(f.id)} title="Delete">
                     🗑
                   </button>
@@ -758,8 +978,8 @@ export default function Home() {
             ))}
           </div>
 
-          {/* ── Image Picker ── */}
           <p className="hf-section-label">Pick an image</p>
+
           <div className="hf-img-panel">
             <div className="hf-img-panel-header">
               <div>
@@ -771,6 +991,7 @@ export default function Home() {
                   }
                 </p>
               </div>
+
               <button
                 className="hf-img-reload-btn"
                 onClick={getImages}
@@ -808,7 +1029,6 @@ export default function Home() {
               </div>
             )}
 
-            {/* Selected image preview bar */}
             {selectedImage && (
               <div className="hf-selected-preview">
                 <img className="hf-preview-thumb" src={selectedImage.url} alt="" />
@@ -820,7 +1040,6 @@ export default function Home() {
             )}
           </div>
 
-          {/* Steps panel */}
           <div className="hf-panel">
             <div className="hf-panel-header">
               <div>
@@ -832,6 +1051,7 @@ export default function Home() {
                   }
                 </p>
               </div>
+
               <button
                 className="hf-gen-btn"
                 onClick={generateCaptions}
@@ -852,6 +1072,7 @@ export default function Home() {
                   onChange={(e) => setNewSystemPrompt(e.target.value)}
                   disabled={!selectedFlavorId}
                 />
+
                 <div className="hf-step-add-row">
                   <input
                     className="hf-sm-input"
@@ -861,6 +1082,7 @@ export default function Home() {
                     onKeyDown={(e) => e.key === "Enter" && createStep()}
                     disabled={!selectedFlavorId}
                   />
+
                   <button
                     className="hf-sm-btn"
                     onClick={createStep}
@@ -878,12 +1100,14 @@ export default function Home() {
                 <div key={s.id} className="hf-step-card">
                   <div className="hf-step-head">
                     <span className="hf-step-num">Step {s.order_by}</span>
+
                     <div className="hf-step-actions">
                       <button className="hf-sort-btn" onClick={() => moveStep(index, "up")} disabled={index === 0} title="Move up">↑</button>
                       <button className="hf-sort-btn" onClick={() => moveStep(index, "down")} disabled={index === steps.length - 1} title="Move down">↓</button>
                       <button className="hf-sort-btn danger" onClick={() => deleteStep(s.id)} title="Delete">🗑</button>
                     </div>
                   </div>
+
                   <div className="hf-step-cols">
                     <div className="hf-step-col">
                       <p className="hf-col-label">System</p>
@@ -899,6 +1123,7 @@ export default function Home() {
                         onBlur={(e) => updateSystemPrompt(s.id, e.target.value)}
                       />
                     </div>
+
                     <div className="hf-step-col">
                       <p className="hf-col-label">User</p>
                       <textarea
@@ -917,10 +1142,10 @@ export default function Home() {
                 </div>
               ))}
 
-              {/* Captions inline in panel */}
               {captions.length > 0 && (
                 <div className="hf-captions">
                   <p className="hf-captions-label">Generated captions</p>
+
                   {captions.map((caption, i) => (
                     <div key={i} className="hf-caption-row">
                       <div className="hf-cap-num">{i + 1}</div>
@@ -931,7 +1156,6 @@ export default function Home() {
               )}
             </div>
           </div>
-
         </div>
       </div>
     </>
