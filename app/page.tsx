@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
-import { Auth } from "@supabase/auth-ui-react";
-import { ThemeSupa } from "@supabase/auth-ui-shared";
 
 type Flavor = { id: number; description: string; slug: string };
+
 type Step = {
   id: number;
   humor_flavor_id: number;
@@ -13,7 +12,9 @@ type Step = {
   llm_system_prompt: string;
   llm_user_prompt: string;
 };
+
 type Image = { id: string; url: string };
+
 type DarkModeOption = "system" | "light" | "dark";
 
 export default function Home() {
@@ -50,17 +51,22 @@ export default function Home() {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_e, session) => setSession(session)
-    );
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_e, session) => setSession(session));
+
     return () => subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     setSystemDark(mq.matches);
+
     const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+
     mq.addEventListener("change", handler);
+
     return () => mq.removeEventListener("change", handler);
   }, []);
 
@@ -326,7 +332,10 @@ export default function Home() {
   };
 
   const deleteStep = async (id: number) => {
-    const { error } = await supabase.from("humor_flavor_steps").delete().eq("id", id);
+    const { error } = await supabase
+      .from("humor_flavor_steps")
+      .delete()
+      .eq("id", id);
 
     if (error) {
       setErrorMsg("Delete step failed: " + error.message);
@@ -341,7 +350,10 @@ export default function Home() {
 
       await Promise.all(
         reordered.map((s) =>
-          supabase.from("humor_flavor_steps").update({ order_by: s.order_by }).eq("id", s.id)
+          supabase
+            .from("humor_flavor_steps")
+            .update({ order_by: s.order_by })
+            .eq("id", s.id)
         )
       );
 
@@ -358,15 +370,24 @@ export default function Home() {
     const newSteps = [...steps];
     const swapIndex = direction === "up" ? index - 1 : index + 1;
 
-    [newSteps[index], newSteps[swapIndex]] = [newSteps[swapIndex], newSteps[index]];
+    [newSteps[index], newSteps[swapIndex]] = [
+      newSteps[swapIndex],
+      newSteps[index],
+    ];
 
-    const updatedSteps = newSteps.map((step, i) => ({ ...step, order_by: i + 1 }));
+    const updatedSteps = newSteps.map((step, i) => ({
+      ...step,
+      order_by: i + 1,
+    }));
 
     setSteps(updatedSteps);
 
     await Promise.all(
       updatedSteps.map((step) =>
-        supabase.from("humor_flavor_steps").update({ order_by: step.order_by }).eq("id", step.id)
+        supabase
+          .from("humor_flavor_steps")
+          .update({ order_by: step.order_by })
+          .eq("id", step.id)
       )
     );
 
@@ -402,17 +423,20 @@ export default function Home() {
     setErrorMsg(null);
 
     try {
-      const res = await fetch("https://api.almostcrackd.ai/pipeline/generate-captions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          imageId: selectedImageId,
-          flavorId: selectedFlavorId,
-        }),
-      });
+      const res = await fetch(
+        "https://api.almostcrackd.ai/pipeline/generate-captions",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            imageId: selectedImageId,
+            flavorId: selectedFlavorId,
+          }),
+        }
+      );
 
       if (!res.ok) {
         const errText = await res.text();
@@ -456,14 +480,97 @@ export default function Home() {
 
   if (!session) {
     return (
-      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", background: "#F5F4F0" }}>
-        <Auth supabaseClient={supabase} appearance={{ theme: ThemeSupa }} providers={["google"]} />
-      </div>
+      <main
+        className="min-h-screen flex items-center justify-center px-6"
+        style={{
+          background:
+            "linear-gradient(135deg, #e8e5ef 0%, #ddd7ea 40%, #cec5e1 75%, #c2b8d7 100%)",
+        }}
+      >
+        <div
+          className="w-full flex flex-col items-center text-center"
+          style={{
+            maxWidth: "760px",
+            padding: "90px 70px",
+            borderRadius: "34px",
+            background: "rgba(247, 243, 255, 0.72)",
+            backdropFilter: "blur(18px)",
+            WebkitBackdropFilter: "blur(18px)",
+            border: "1px solid rgba(255,255,255,0.35)",
+            boxShadow: "0 10px 40px rgba(82, 60, 130, 0.08)",
+          }}
+        >
+          <div
+            style={{
+              color: "#8169b8",
+              fontSize: "22px",
+              marginBottom: "26px",
+            }}
+          >
+            ✦
+          </div>
+
+          <h1
+            style={{
+              fontSize: "clamp(3.6rem, 9vw, 6rem)",
+              fontWeight: 900,
+              letterSpacing: "-0.06em",
+              marginBottom: "22px",
+              lineHeight: 1,
+            }}
+          >
+            <span style={{ color: "#19152b" }}>HUMOR</span>
+            <span style={{ color: "#8d79c4" }}>FLAVORS</span>
+          </h1>
+
+          <p
+            style={{
+              color: "#807591",
+              fontSize: "1.2rem",
+              marginBottom: "52px",
+            }}
+          >
+            Craft humor flavors. Chain the steps. Generate captions.
+          </p>
+
+          <button
+            onClick={() =>
+              supabase.auth.signInWithOAuth({
+                provider: "google",
+              })
+            }
+            style={{
+              background: "rgba(255,255,255,0.95)",
+              color: "#242424",
+              borderRadius: "999px",
+              height: "64px",
+              width: "100%",
+              maxWidth: "360px",
+              fontSize: "1rem",
+              fontWeight: 700,
+              border: "1px solid rgba(140,120,190,0.18)",
+              boxShadow: "0 4px 12px rgba(70,50,120,0.08)",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "14px",
+            }}
+          >
+            <GoogleIcon />
+            Continue with Google
+          </button>
+        </div>
+      </main>
     );
   }
 
   if (!isAdmin) {
-    return <div style={{ padding: "40px", fontSize: "16px", color: "#6B6B67" }}>Not authorized</div>;
+    return (
+      <div style={{ padding: "40px", fontSize: "16px", color: "#6B6B67" }}>
+        Not authorized
+      </div>
+    );
   }
 
   const selectedFlavor = flavors.find((f) => f.id === selectedFlavorId);
@@ -866,8 +973,10 @@ export default function Home() {
         .hf-cap-text { font-size: 13px; color: var(--text-1); line-height: 1.5; }
       `}</style>
 
-      <div className={isDark ? "dark" : ""} style={{ minHeight: "100vh", background: "var(--bg-page)" }}>
-
+      <div
+        className={isDark ? "dark" : ""}
+        style={{ minHeight: "100vh", background: "var(--bg-page)" }}
+      >
         <div className="hf-topbar">
           <div>
             <div className="hf-dots">
@@ -883,15 +992,24 @@ export default function Home() {
               {(["light", "system", "dark"] as DarkModeOption[]).map((opt) => (
                 <button
                   key={opt}
-                  className={`hf-theme-btn${darkModeOption === opt ? " active" : ""}`}
+                  className={`hf-theme-btn${
+                    darkModeOption === opt ? " active" : ""
+                  }`}
                   onClick={() => setDarkModeOption(opt)}
                 >
-                  {opt === "light" ? "☀ Light" : opt === "system" ? "System" : "☽ Dark"}
+                  {opt === "light"
+                    ? "☀ Light"
+                    : opt === "system"
+                    ? "System"
+                    : "☽ Dark"}
                 </button>
               ))}
             </div>
 
-            <button className="hf-signout-top" onClick={() => supabase.auth.signOut()}>
+            <button
+              className="hf-signout-top"
+              onClick={() => supabase.auth.signOut()}
+            >
               Sign out
             </button>
           </div>
@@ -901,7 +1019,12 @@ export default function Home() {
           {errorMsg && (
             <div className="hf-banner error">
               <span>{errorMsg}</span>
-              <button className="hf-banner-close" onClick={() => setErrorMsg(null)}>×</button>
+              <button
+                className="hf-banner-close"
+                onClick={() => setErrorMsg(null)}
+              >
+                ×
+              </button>
             </div>
           )}
 
@@ -919,7 +1042,11 @@ export default function Home() {
               onChange={(e) => setNewFlavor(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && createFlavor()}
             />
-            <button className="hf-add-btn" onClick={createFlavor} disabled={!newFlavor.trim()}>
+            <button
+              className="hf-add-btn"
+              onClick={createFlavor}
+              disabled={!newFlavor.trim()}
+            >
               + Add flavor
             </button>
           </div>
@@ -932,7 +1059,12 @@ export default function Home() {
             )}
 
             {flavors.map((f) => (
-              <div key={f.id} className={`hf-card${selectedFlavorId === f.id ? " selected" : ""}`}>
+              <div
+                key={f.id}
+                className={`hf-card${
+                  selectedFlavorId === f.id ? " selected" : ""
+                }`}
+              >
                 <div className="hf-card-left">
                   <span className="hf-card-icon">✦</span>
 
@@ -940,9 +1072,13 @@ export default function Home() {
                     className="hf-card-input"
                     value={f.description || ""}
                     onChange={(e) =>
-                      setFlavors(flavors.map((f1) =>
-                        f1.id === f.id ? { ...f1, description: e.target.value } : f1
-                      ))
+                      setFlavors(
+                        flavors.map((f1) =>
+                          f1.id === f.id
+                            ? { ...f1, description: e.target.value }
+                            : f1
+                        )
+                      )
                     }
                     onBlur={(e) => updateFlavor(f.id, e.target.value)}
                   />
@@ -956,7 +1092,9 @@ export default function Home() {
 
                 <div className="hf-card-actions">
                   <button
-                    className={`hf-steps-btn${selectedFlavorId === f.id ? " active" : ""}`}
+                    className={`hf-steps-btn${
+                      selectedFlavorId === f.id ? " active" : ""
+                    }`}
                     onClick={() => getSteps(f.id)}
                   >
                     {selectedFlavorId === f.id ? "✓ Steps" : "Steps"}
@@ -970,7 +1108,11 @@ export default function Home() {
                     Duplicate
                   </button>
 
-                  <button className="hf-del-btn" onClick={() => deleteFlavor(f.id)} title="Delete">
+                  <button
+                    className="hf-del-btn"
+                    onClick={() => deleteFlavor(f.id)}
+                    title="Delete"
+                  >
                     🗑
                   </button>
                 </div>
@@ -985,10 +1127,13 @@ export default function Home() {
               <div>
                 <p className="hf-img-panel-title">Images</p>
                 <p className="hf-img-panel-sub">
-                  {selectedImageId
-                    ? <><span>{images.length}</span> loaded · 1 selected</>
-                    : "Click an image to select it for caption generation"
-                  }
+                  {selectedImageId ? (
+                    <>
+                      <span>{images.length}</span> loaded · 1 selected
+                    </>
+                  ) : (
+                    "Click an image to select it for caption generation"
+                  )}
                 </p>
               </div>
 
@@ -1011,7 +1156,9 @@ export default function Home() {
                 {images.map((img) => (
                   <div
                     key={img.id}
-                    className={`hf-img-item${selectedImageId === img.id ? " selected" : ""}`}
+                    className={`hf-img-item${
+                      selectedImageId === img.id ? " selected" : ""
+                    }`}
                     onClick={() => setSelectedImageId(img.id)}
                     title={img.id}
                   >
@@ -1031,7 +1178,11 @@ export default function Home() {
 
             {selectedImage && (
               <div className="hf-selected-preview">
-                <img className="hf-preview-thumb" src={selectedImage.url} alt="" />
+                <img
+                  className="hf-preview-thumb"
+                  src={selectedImage.url}
+                  alt=""
+                />
                 <div className="hf-preview-info">
                   <p className="hf-preview-label">Selected image</p>
                   <p className="hf-preview-id">{selectedImage.id}</p>
@@ -1045,10 +1196,13 @@ export default function Home() {
               <div>
                 <p className="hf-panel-title">Steps</p>
                 <p className="hf-panel-sub">
-                  {selectedFlavor
-                    ? <><span>{selectedFlavor.description}</span></>
-                    : "Select a flavor above to get started"
-                  }
+                  {selectedFlavor ? (
+                    <>
+                      <span>{selectedFlavor.description}</span>
+                    </>
+                  ) : (
+                    "Select a flavor above to get started"
+                  )}
                 </p>
               </div>
 
@@ -1076,7 +1230,11 @@ export default function Home() {
                 <div className="hf-step-add-row">
                   <input
                     className="hf-sm-input"
-                    placeholder={selectedFlavorId ? "User prompt…" : "Select a flavor first…"}
+                    placeholder={
+                      selectedFlavorId
+                        ? "User prompt…"
+                        : "Select a flavor first…"
+                    }
                     value={newStep}
                     onChange={(e) => setNewStep(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && createStep()}
@@ -1093,8 +1251,13 @@ export default function Home() {
                 </div>
               </div>
 
-              {!selectedFlavorId && <p className="hf-empty">No flavor selected.</p>}
-              {selectedFlavorId && steps.length === 0 && <p className="hf-empty">No steps yet. Add one above!</p>}
+              {!selectedFlavorId && (
+                <p className="hf-empty">No flavor selected.</p>
+              )}
+
+              {selectedFlavorId && steps.length === 0 && (
+                <p className="hf-empty">No steps yet. Add one above!</p>
+              )}
 
               {steps.map((s, index) => (
                 <div key={s.id} className="hf-step-card">
@@ -1102,9 +1265,31 @@ export default function Home() {
                     <span className="hf-step-num">Step {s.order_by}</span>
 
                     <div className="hf-step-actions">
-                      <button className="hf-sort-btn" onClick={() => moveStep(index, "up")} disabled={index === 0} title="Move up">↑</button>
-                      <button className="hf-sort-btn" onClick={() => moveStep(index, "down")} disabled={index === steps.length - 1} title="Move down">↓</button>
-                      <button className="hf-sort-btn danger" onClick={() => deleteStep(s.id)} title="Delete">🗑</button>
+                      <button
+                        className="hf-sort-btn"
+                        onClick={() => moveStep(index, "up")}
+                        disabled={index === 0}
+                        title="Move up"
+                      >
+                        ↑
+                      </button>
+
+                      <button
+                        className="hf-sort-btn"
+                        onClick={() => moveStep(index, "down")}
+                        disabled={index === steps.length - 1}
+                        title="Move down"
+                      >
+                        ↓
+                      </button>
+
+                      <button
+                        className="hf-sort-btn danger"
+                        onClick={() => deleteStep(s.id)}
+                        title="Delete"
+                      >
+                        🗑
+                      </button>
                     </div>
                   </div>
 
@@ -1117,10 +1302,15 @@ export default function Home() {
                         value={s.llm_system_prompt || ""}
                         onChange={(e) => {
                           const u = [...steps];
-                          u[index] = { ...u[index], llm_system_prompt: e.target.value };
+                          u[index] = {
+                            ...u[index],
+                            llm_system_prompt: e.target.value,
+                          };
                           setSteps(u);
                         }}
-                        onBlur={(e) => updateSystemPrompt(s.id, e.target.value)}
+                        onBlur={(e) =>
+                          updateSystemPrompt(s.id, e.target.value)
+                        }
                       />
                     </div>
 
@@ -1132,7 +1322,10 @@ export default function Home() {
                         value={s.llm_user_prompt || ""}
                         onChange={(e) => {
                           const u = [...steps];
-                          u[index] = { ...u[index], llm_user_prompt: e.target.value };
+                          u[index] = {
+                            ...u[index],
+                            llm_user_prompt: e.target.value,
+                          };
                           setSteps(u);
                         }}
                         onBlur={(e) => updateStep(s.id, e.target.value)}
@@ -1159,5 +1352,34 @@ export default function Home() {
         </div>
       </div>
     </>
+  );
+}
+
+function GoogleIcon() {
+  return (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 18 18"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <path
+        d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.259h2.908C16.658 14.233 17.64 11.925 17.64 9.2z"
+        fill="#4285F4"
+      />
+      <path
+        d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"
+        fill="#34A853"
+      />
+      <path
+        d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"
+        fill="#FBBC05"
+      />
+      <path
+        d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"
+        fill="#EA4335"
+      />
+    </svg>
   );
 }
